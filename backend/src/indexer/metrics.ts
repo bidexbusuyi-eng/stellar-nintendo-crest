@@ -80,6 +80,10 @@ export const indexerSequenceGapsTotal = define("indexer_sequence_gaps_total", "L
 export const indexerSequenceGapUnresolvedTotal = define("indexer_sequence_gap_unresolved_total", "Ledger sequence gaps that could not be resolved within the retry budget.", "counter");
 export const indexerSequenceGapRetriesTotal = define("indexer_sequence_gap_retries_total", "Retry attempts made to fetch missed ledger sequences.", "counter");
 
+/** Soroban RPC endpoint failover (#440). */
+export const indexerRpcFailoverTotal = define("indexer_rpc_failover_total", "Number of Soroban RPC endpoint failovers.", "counter");
+export const indexerRpcActiveEndpoint = define("indexer_rpc_active_endpoint", "Currently active Soroban RPC endpoint (1 for the active endpoint).", "gauge");
+
 export const pgPoolActiveConnections = define("pg_pool_active_connections", "Number of active connections.", "gauge");
 export const pgPoolIdleConnections = define("pg_pool_idle_connections", "Number of idle connections.", "gauge");
 export const pgPoolWaitingQueries = define("pg_pool_waiting_queries", "Number of queries waiting for a connection.", "gauge");
@@ -99,6 +103,21 @@ export const indexerEventIngestionSeconds = defineHistogram(
 /** Sets a gauge to `value` for the given labels. */
 export function setGauge(def: MetricDef, value: number, labels: Labels = {}): void {
   def.series.set(labelKey(labels), { labels, value });
+}
+
+/** Records a Soroban RPC failover from one endpoint to another (#440). */
+export function recordRpcFailover(from: string, to: string): void {
+  incCounter(indexerRpcFailoverTotal, 1, { from, to });
+}
+
+/** Marks the currently active Soroban RPC endpoint (#440). */
+export function setActiveRpcEndpoint(endpoint: string): void {
+  for (const s of indexerRpcActiveEndpoint.series.values()) {
+    if (s.labels.endpoint !== endpoint) {
+      s.value = 0;
+    }
+  }
+  setGauge(indexerRpcActiveEndpoint, 1, { endpoint });
 }
 
 function renderTreasuryMetrics(): string {
@@ -180,34 +199,4 @@ function formatHistogram(def: HistogramDef): string[] {
     const infLabels = { ...s.labels, le: "+Inf" };
     lines.push(`${def.name}_bucket${formatLabels(infLabels)} ${s.count}`);
     lines.push(`${def.name}_sum${formatLabels(s.labels)} ${s.sum}`);
-    lines.push(`${def.name}_count${formatLabels(s.labels)} ${s.count}`);
-  }
-  return lines;
-}
-
-/** Renders every metric in the Prometheus text exposition format. */
-export function renderMetrics(): string {
-  const lines: string[] = [];
-  for (const def of registry.values()) {
-    lines.push(`# HELP ${def.name} ${def.help}`);
-    lines.push(`# TYPE ${def.name} ${def.type}`);
-    if (def.series.size === 0) {
-      lines.push(`${def.name} 0`);
-    }
-    for (const s of def.series.values()) {
-      lines.push(`${def.name}${formatLabels(s.labels)} ${s.value}`);
-    }
-  }
-  for (const def of histogramRegistry.values()) {
-    lines.push(...formatHistogram(def));
-  }
-  return lines.join("\n") + "\n";
-}
-
-  return router;
-}
-
-export const ORACLE_TREASURY_DEFAULTS = {
-  minWalletXlm: DEFAULT_MIN_WALLET_XLM,
-  minBondXlm: DEFAULT_MIN_BOND_XLM,
-};
+    lines.push(`${def.n
